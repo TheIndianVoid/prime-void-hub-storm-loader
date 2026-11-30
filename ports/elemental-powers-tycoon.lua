@@ -223,11 +223,20 @@ local features = {
             local lbl = screen and screen:FindFirstChildWhichIsA("TextLabel", true)
             local pending = lbl and tonumber((lbl.Text:gsub("%D", ""))) or 0
             if pending <= 0 then return end
+            -- The collector only pays out on a real Touched, which needs movement onto the
+            -- pad (verified: standing still does nothing; stepping on it claims the income).
+            local base = collect.Position
             local origin = h.CFrame
-            pivot(CFrame.new(collect.Position + Vector3.new(0, 3, 0)))
-            task.wait(0.5)
+            pivot(CFrame.new(base + Vector3.new(6, 3, 0)))
+            task.wait(0.2)
+            pivot(CFrame.new(base + Vector3.new(0, 3, 0)))
+            task.wait(0.2)
+            pivot(CFrame.new(base + Vector3.new(1.5, 3, 0)))
+            task.wait(0.15)
+            pivot(CFrame.new(base + Vector3.new(0, 3, 0)))
+            task.wait(0.35)
             touch(collect)
-            task.wait(0.4)
+            task.wait(0.2)
             if hrp() then pivot(origin) end
         end,
     },
@@ -272,11 +281,12 @@ local features = {
             local root = boss and (boss.PrimaryPart or boss:FindFirstChild("HumanoidRootPart"))
             local h = hrp()
             if not (root and h) then return end
-            -- Subtle hitbox nudge + a low float so it is less blatant.
+            -- Float high and expand the boss hitbox (invisible) so attacks connect from above
+            -- while the boss cannot reach the character. Server-side ranged attacks may still hit.
             pcall(function()
-                if root.Size.X < 14 then root.Size = Vector3.new(14, 14, 14); root.CanCollide = false end
+                if root.Size.X < 45 then root.Size = Vector3.new(45, 45, 45); root.Transparency = 1; root.CanCollide = false end
             end)
-            pivot(root.CFrame * CFrame.new(0, 7, 0))
+            pivot(root.CFrame * CFrame.new(0, 24, 0))
             if not VIM then return end
             local slots = math.min(#tools, 10)
             if bossSlot > slots then bossSlot = 1 end
