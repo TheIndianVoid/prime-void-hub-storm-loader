@@ -3,6 +3,15 @@ local placeId=tonumber(game.PlaceId) or 0
 local universeId=tonumber(game.GameId) or 0
 local ports={
     {
+        name='Elemental Powers Tycoon',
+        officialName='Elemental Powers Tycoon',
+        version='v0.1.0',
+        placeIds={[10253248401]=true},
+        universeIds={[3754482795]=true},
+        url='https://raw.githubusercontent.com/TheIndianVoid/prime-void-hub-storm-loader/main/ports/elemental-powers-tycoon.lua',
+        markers={'-- Prime Void Hub | Elemental Powers Tycoon | v0.1.0'},
+    },
+    {
         name='Sintonia RP',
         officialName='Sintonia RP',
         version='v0.3.0',
@@ -4364,12 +4373,15 @@ if selected.name=='Exu Security Lab' then
     end
 end
 
+genv.PVH_LoaderActive=true
 local chunk,compileError=loadstring(source)
 if not chunk then
+    genv.PVH_LoaderActive=nil
     if not previousLog then genv.PV_Hub_AnalyticsSent=nil end
     error('[Prime Void Hub] Erro ao compilar '..selected.name..': '..tostring(compileError),0)
 end
 local success,runtimeError=pcall(chunk)
+genv.PVH_LoaderActive=nil
 if not success then
     if not previousLog then genv.PV_Hub_AnalyticsSent=nil end
     error('[Prime Void Hub] Erro em '..selected.name..': '..tostring(runtimeError),0)
