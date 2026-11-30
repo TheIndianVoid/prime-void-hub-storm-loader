@@ -151,18 +151,53 @@ return function(spec)
             highlights[char]=nil
         end
     end
+    local function espColor(p)
+        local ok,c=pcall(function()return p.Team and p.Team.TeamColor and p.Team.TeamColor.Color end)
+        if ok and typeof(c)=='Color3' then return c end
+        return Color3.fromRGB(255,64,64)
+    end
     local function renderESP()
         if not cfg.playerESP then cleanESP()return end
         for _,p in ipairs(Players:GetPlayers())do
-            if p~=player and p.Character and not highlights[p.Character]then
-                local h=Instance.new('Highlight')
-                h.Name='PVH_PlayerESP'
-                h.FillTransparency=0.82
-                h.OutlineTransparency=0
-                h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
-                h.Adornee=p.Character
-                h.Parent=p.Character
-                highlights[p.Character]=h
+            if p~=player and p.Character then
+                local col=espColor(p)
+                local h=highlights[p.Character]
+                if not h then
+                    h=Instance.new('Highlight')
+                    h.Name='PVH_PlayerESP'
+                    h.FillTransparency=0.72
+                    h.OutlineTransparency=0
+                    h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+                    h.Adornee=p.Character
+                    h.Parent=p.Character
+                    local head=p.Character:FindFirstChild('Head') or p.Character:FindFirstChild('HumanoidRootPart')
+                    if head then
+                        local bb=Instance.new('BillboardGui')
+                        bb.Name='Tag'
+                        bb.Adornee=head
+                        bb.Size=UDim2.fromOffset(200,24)
+                        bb.StudsOffset=Vector3.new(0,2.6,0)
+                        bb.AlwaysOnTop=true
+                        bb.Parent=h
+                        local lbl=Instance.new('TextLabel')
+                        lbl.Name='Name'
+                        lbl.BackgroundTransparency=1
+                        lbl.Size=UDim2.fromScale(1,1)
+                        lbl.Font=Enum.Font.GothamBold
+                        lbl.TextSize=14
+                        lbl.TextStrokeTransparency=0.4
+                        lbl.Parent=bb
+                    end
+                    highlights[p.Character]=h
+                end
+                h.FillColor=col
+                h.OutlineColor=col
+                local tag=h:FindFirstChild('Tag')
+                local lbl=tag and tag:FindFirstChild('Name')
+                if lbl then
+                    lbl.Text=p.DisplayName..(p.Team and (' ['..p.Team.Name..']') or '')
+                    lbl.TextColor3=col
+                end
             end
         end
         for char,h in pairs(highlights)do
@@ -242,7 +277,13 @@ return function(spec)
             v.TextWrapped=true
             v.Size=UDim2.new(1,-12,0,0)
             v.AutomaticSize=Enum.AutomaticSize.Y
-            v.Text='• '..T(info[1],info[2] or info[1])
+            v.RichText=true
+            local rowText=T(info[1],info[2] or info[1])
+            if rowText==spec.name then
+                v.Text='<font color="#38d16a">●</font> '..rowText
+            else
+                v.Text='• '..rowText
+            end
             v.Parent=frame
         end
         box:AddUIPassthrough(id,{Instance=frame,Height=height})
