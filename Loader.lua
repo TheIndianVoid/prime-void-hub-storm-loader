@@ -4005,6 +4005,7 @@ local obfuscatedNames={
 }
 -- Audited direct ports are explicit exceptions; other VM-protected sources are unchanged.
 local directPorts={
+    ['Elemental Powers Tycoon']={file='elemental-powers-tycoon.lua',marker='-- Prime Void Hub | Elemental Powers Tycoon | v0.1.0'},
     ['Sintonia RP']={file='sintonia-rp.lua',marker='-- Prime Void Hub | Sintonia RP | v0.3.0'},
     ['Grau SP']={file='grau-sp.lua',marker='-- Prime Void Hub | GRAU SP | v'},
     ['War Tycoon']={file='war-tycoon.lua',marker='-- Prime Void Hub | War Tycoon | v0.1.1'},
