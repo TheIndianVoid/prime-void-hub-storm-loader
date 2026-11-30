@@ -46,11 +46,15 @@ local function pivot(cf)
     local c = LP.Character
     if c then pcall(function() c:PivotTo(cf) end) end
 end
+local lastNotify = {}
 local function notify(ctx, pt, en)
     local env = (type(getgenv) == "function" and getgenv()) or _G
     local lib = env.Library
     if type(lib) ~= "table" or type(lib.Notify) ~= "function" then return end
     local text = (ctx.config.language == "en-US") and en or pt
+    local now = os.clock()
+    if lastNotify[text] and now - lastNotify[text] < 5 then return end -- no spam of the same popup
+    lastNotify[text] = now
     pcall(function() lib:Notify({ Title = "Elemental Powers Tycoon", Description = text, Time = 5 }) end)
 end
 local function moneyValue()
@@ -88,11 +92,14 @@ local POWERS = {
     "Cruel Sun","Rocket Launcher","Omega Slap",
 }
 local MODE_ALL = "Tudo ao redor / Everything"
-local ESSENTIAL = { "dropper", "floor", "wall", "roof", "conveyor", "belt", "upgrade" }
+-- Essential mode buys every cash pad EXCEPT the clearly optional ones (abilities, pets,
+-- heal, lasers), so droppers, floors, walls, roof and the conveyor are all covered without
+-- depending on each pad's exact name.
+local NON_ESSENTIAL = { "ability", "pet", "heal", "laser", "power", "gamepass", "premium", "robux" }
 local function isEssential(name)
     name = name:lower()
-    for _, k in ipairs(ESSENTIAL) do if name:find(k, 1, true) then return true end end
-    return false
+    for _, k in ipairs(NON_ESSENTIAL) do if name:find(k, 1, true) then return false end end
+    return true
 end
 local function buttonPart(model)
     local part = model:FindFirstChild("Button")
@@ -179,14 +186,12 @@ local features = {
         -- Dollar pickups are distance-gated too, so teleport to each note. Stays idle (no
         -- teleport) when nothing is on the ground. Also grabs boss death drops.
         run = function(ctx)
+            -- Only map drops (Dollar parts, e.g. boss death drops). The dropper/conveyor
+            -- packages in workspace.Ignore are not player-collectable, so they are skipped.
             local notes = {}
             for _, d in ipairs(workspace:GetChildren()) do
                 if d.Name == "Dollar" and d:IsA("BasePart") then notes[#notes + 1] = d end
             end
-            local ig = workspace:FindFirstChild("Ignore")
-            if ig then for _, p in ipairs(ig:GetChildren()) do
-                if p:IsA("BasePart") and p:FindFirstChild("BillboardGui") then notes[#notes + 1] = p end
-            end end
             if #notes == 0 then return end
             local h = hrp() if not h then return end
             local origin = h.CFrame
@@ -260,10 +265,11 @@ local features = {
             local root = boss and (boss.PrimaryPart or boss:FindFirstChild("HumanoidRootPart"))
             local h = hrp()
             if not (root and h) then return end
+            -- Subtle hitbox nudge + a low float so it is less blatant.
             pcall(function()
-                if root.Size.X < 60 then root.Size = Vector3.new(60, 60, 60); root.Transparency = 1; root.CanCollide = false end
+                if root.Size.X < 14 then root.Size = Vector3.new(14, 14, 14); root.CanCollide = false end
             end)
-            pivot(root.CFrame * CFrame.new(0, 16, 0))
+            pivot(root.CFrame * CFrame.new(0, 7, 0))
             if not VIM then return end
             local slots = math.min(#tools, 10)
             if bossSlot > slots then bossSlot = 1 end
