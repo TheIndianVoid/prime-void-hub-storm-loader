@@ -3,6 +3,15 @@ local placeId=tonumber(game.PlaceId) or 0
 local universeId=tonumber(game.GameId) or 0
 local ports={
     {
+        name='Elemental Powers Tycoon',
+        officialName='Elemental Powers Tycoon',
+        version='v0.1.0',
+        placeIds={[10253248401]=true},
+        universeIds={[3754482795]=true},
+        url='https://raw.githubusercontent.com/TheIndianVoid/prime-void-hub-storm-loader/main/ports/elemental-powers-tycoon.lua',
+        markers={'-- Prime Void Hub | Elemental Powers Tycoon | v0.1.0'},
+    },
+    {
         name='Sintonia RP',
         officialName='Sintonia RP',
         version='v0.3.0',
