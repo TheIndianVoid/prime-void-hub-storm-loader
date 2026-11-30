@@ -10,6 +10,16 @@ local VIM        = game:GetService("VirtualInputManager")
 local RS         = game:GetService("ReplicatedStorage")
 local LP         = Players.LocalPlayer
 
+-- Mandatory PVH rule: ports run only through the universal Loader. If this file is
+-- executed directly (no loader sentinel), redirect to the main Loader, which then
+-- identifies the game and runs the port properly. This holds even in test phase.
+do
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    if not env.PVH_LoaderActive then
+        return loadstring(game:HttpGet("https://raw.githubusercontent.com/TheIndianVoid/prime-void-hub-storm-loader/main/Loader.lua"))()
+    end
+end
+
 local fti = firetouchinterest
 local fpp = fireproximityprompt
 

@@ -4373,12 +4373,15 @@ if selected.name=='Exu Security Lab' then
     end
 end
 
+genv.PVH_LoaderActive=true
 local chunk,compileError=loadstring(source)
 if not chunk then
+    genv.PVH_LoaderActive=nil
     if not previousLog then genv.PV_Hub_AnalyticsSent=nil end
     error('[Prime Void Hub] Erro ao compilar '..selected.name..': '..tostring(compileError),0)
 end
 local success,runtimeError=pcall(chunk)
+genv.PVH_LoaderActive=nil
 if not success then
     if not previousLog then genv.PV_Hub_AnalyticsSent=nil end
     error('[Prime Void Hub] Erro em '..selected.name..': '..tostring(runtimeError),0)
