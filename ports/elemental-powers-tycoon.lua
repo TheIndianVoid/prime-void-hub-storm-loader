@@ -1,7 +1,7 @@
 -- Prime Void Hub | Elemental Powers Tycoon | v0.1.0
 -- Adapted port: game logic only. UI, config, persistence, logging, Player ESP and
 -- Anti-AFK are provided by the PVH kernel. PlaceId 10253248401, UniverseId 3754482795.
--- Ground truth: 10253248401.rbxlx (Giggle Inc).
+-- Ground truth: 10253248401.rbxlx + live read-only inspection (Giggle Inc).
 local KERNEL_URL = "https://raw.githubusercontent.com/TheIndianVoid/prime-void-hub-storm-loader/main/PVH_PortKernel.lua"
 
 local Players    = game:GetService("Players")
@@ -10,9 +10,9 @@ local VIM        = game:GetService("VirtualInputManager")
 local RS         = game:GetService("ReplicatedStorage")
 local LP         = Players.LocalPlayer
 
--- Mandatory PVH rule: ports run only through the universal Loader. If this file is
--- executed directly (no loader sentinel), redirect to the main Loader, which then
--- identifies the game and runs the port properly. This holds even in test phase.
+-- Mandatory PVH rule: ports run only through the universal Loader. If executed directly
+-- (no loader sentinel), redirect to the main Loader, which identifies the game and runs
+-- the port properly. Holds even in test phase.
 do
     local env = (type(getgenv) == "function" and getgenv()) or _G
     if not env.PVH_LoaderActive then
@@ -36,6 +36,9 @@ local function dispatch(cmd, ...)
         pcall(function() re:FireServer(cmd, table.unpack(a)) end)
     end
 end
+
+-- Touch a part from the character regardless of distance (no movement). Used for cash
+-- pickups and prompts whose server handler is Touched-based and not distance-gated.
 local function touch(part)
     local h = hrp()
     if h and part and fti then
@@ -48,22 +51,22 @@ local function pivot(cf)
     if c then pcall(function() c:PivotTo(cf) end) end
 end
 
--- Interact with a collectible however the game exposes it: ProximityPrompt (hold
--- zeroed and fired), a touch part, then an E keypress fallback.
-local function interact(part)
-    if not part then return end
-    local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
-    if prompt then
-        pcall(function() prompt.HoldDuration = 0 end)
-        if fpp then pcall(fpp, prompt) end
-    end
-    if part:IsA("BasePart") then touch(part) end
-    if VIM then
-        pcall(function()
-            VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-            VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-        end)
-    end
+-- Obsidian notification in the top corner, like the other PVH ports.
+local function notify(ctx, pt, en)
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    local lib = env.Library
+    if type(lib) ~= "table" or type(lib.Notify) ~= "function" then return end
+    local text = (ctx.config.language == "en-US") and en or pt
+    pcall(function() lib:Notify({ Title = "Elemental Powers Tycoon", Description = text, Time = 5 }) end)
+end
+
+local function allTools()
+    local t = {}
+    local bp = LP:FindFirstChild("Backpack")
+    if bp then for _, x in ipairs(bp:GetChildren()) do if x:IsA("Tool") then t[#t + 1] = x end end end
+    local c = LP.Character
+    if c then for _, x in ipairs(c:GetChildren()) do if x:IsA("Tool") then t[#t + 1] = x end end end
+    return t
 end
 
 local POWERS = {
@@ -90,39 +93,54 @@ local REBIRTH_SPELLS = {
     "Dark Flames","Draedron's Tech","Yoru","Plasma Orbs","Red Saucer","Undead Staff","Froststep",
     "Crystal Mirror","The Void","Missile Volly","Elysian Beam","Bubble Flail","Poison Serpent","Sonar",
 }
+local MODE_ALL = "Tudo ao redor / Everything"
 
--- Buy only income buttons (Dropper1..N, any Floor) vs everything in the Buttons folder.
--- Button model carries the purchasable's name; the purchase part is the "Button" child. [rbxlx 8649+]
-local function isIncomeButton(name)
+-- Essential-mode buys everything a dropper chain needs: droppers, floors, walls, roof and
+-- the conveyor/belt. Other pads (abilities, pets, heal, lasers) are left to "Everything".
+local ESSENTIAL = { "dropper", "floor", "wall", "roof", "conveyor", "belt", "upgrade" }
+local function isEssential(name)
     name = name:lower()
-    return name:find("dropper") ~= nil or name:find("floor") ~= nil or name:find("conveyor") ~= nil
+    for _, k in ipairs(ESSENTIAL) do if name:find(k, 1, true) then return true end end
+    return false
 end
-local function touchButton(model)
+local function buttonPart(model)
     local part = model:FindFirstChild("Button")
-    if part and part:IsA("BasePart") then touch(part)
-    elseif model:IsA("BasePart") then touch(model)
-    else
-        local any = model:FindFirstChildWhichIsA("BasePart", true)
-        if any then touch(any) end
-    end
+    if part and part:IsA("BasePart") then return part end
+    if model:IsA("BasePart") then return model end
+    return model:FindFirstChildWhichIsA("BasePart", true)
 end
+
+local bossToolIdx = 1
 
 local features = {
     {
-        id = "AutoUpgrade", pt = "Auto Upgrade (compra botoes)", en = "Auto Upgrade (buy buttons)",
+        id = "AutoUpgrade", pt = "Auto Upgrade", en = "Auto Upgrade",
         section = "Farm", side = "Left", interval = 0.4,
+        -- Purchase is Touched-based and distance-gated server-side (streaming is off), so
+        -- teleport to each pad, touch, then restore. Distance no longer matters.
         run = function(ctx)
             local ty = myTycoon()
             local buttons = ty and ty:FindFirstChild("Buttons")
             if not buttons then return end
-            local everything = ctx.config.UpgradeMode == "Tudo / Everything"
+            local h = hrp()
+            if not h then return end
+            local essential = ctx.config.UpgradeMode ~= MODE_ALL
+            local origin = h.CFrame
+            local moved = false
             for _, b in ipairs(buttons:GetChildren()) do
                 if not ctx.alive() or not ctx.config.AutoUpgrade then break end
-                if everything or isIncomeButton(b.Name) then
-                    touchButton(b)
-                    task.wait(0.05)
+                if (not essential) or isEssential(b.Name) then
+                    local part = buttonPart(b)
+                    if part then
+                        pivot(CFrame.new(part.Position))
+                        task.wait(0.07)
+                        touch(part)
+                        moved = true
+                        task.wait(0.05)
+                    end
                 end
             end
+            if moved and hrp() then pivot(origin) end
         end,
     },
     {
@@ -135,14 +153,19 @@ local features = {
                 if not container then return end
                 for _, item in ipairs(container:GetChildren()) do
                     if not ctx.alive() or not ctx.config.CollectBalloons then break end
+                    local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
                     local part = (item:IsA("BasePart") and item)
-                        or item:FindFirstChild("Crate")
-                        or item:FindFirstChild("Balloon")
+                        or item:FindFirstChild("Crate") or item:FindFirstChild("Balloon")
                         or item:FindFirstChildWhichIsA("BasePart", true)
                     if part then
                         pivot(CFrame.new(part.Position))
                         task.wait(0.12)
-                        interact(part)
+                        if prompt then pcall(function() prompt.HoldDuration = 0 end); if fpp then pcall(fpp, prompt) end end
+                        touch(part)
+                        if VIM then pcall(function()
+                            VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                            VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                        end) end
                         task.wait(0.06)
                     end
                 end
@@ -155,36 +178,26 @@ local features = {
     },
     {
         id = "AutoCollectCash", pt = "Auto coletar dinheiro", en = "Auto collect cash",
-        section = "Farm", side = "Right", interval = 0.5,
-        -- Dollar parts spawn into workspace (including Boss death drops [rbxlx Boss_Class:award]).
+        section = "Farm", side = "Right", interval = 0.4,
+        -- No teleport: Dollar pickups are Touched-based, so fire the touch at distance.
+        -- Also collects boss death drops (Dollar parts). Idle (no move) when nothing is down.
         run = function(ctx)
-            local h = hrp() if not h then return end
-            local origin = h.CFrame
-            local moved = false
             for _, d in ipairs(workspace:GetChildren()) do
                 if not ctx.alive() or not ctx.config.AutoCollectCash then break end
-                if d.Name == "Dollar" and d:IsA("BasePart") then
-                    pivot(CFrame.new(d.Position)); moved = true
-                    task.wait()
-                end
+                if d.Name == "Dollar" and d:IsA("BasePart") then touch(d) end
             end
-            local ignore = workspace:FindFirstChild("Ignore")
-            if ignore then
-                for _, p in ipairs(ignore:GetChildren()) do
+            local ig = workspace:FindFirstChild("Ignore")
+            if ig then
+                for _, p in ipairs(ig:GetChildren()) do
                     if not ctx.alive() or not ctx.config.AutoCollectCash then break end
-                    if p:IsA("BasePart") and p:FindFirstChild("BillboardGui") then
-                        pivot(CFrame.new(p.Position)); moved = true
-                        task.wait()
-                    end
+                    if p:IsA("BasePart") and p:FindFirstChild("BillboardGui") then touch(p) end
                 end
             end
-            if moved and hrp() then pivot(origin) end
         end,
     },
     {
         id = "AutoControlPoint", pt = "Auto Control Point (Rei)", en = "Auto Control Point (King)",
         section = "Farm", side = "Right", interval = 2,
-        -- Owning the point multiplies income (cp_mul). [rbxlx 164529]
         run = function(ctx)
             local cp = workspace:FindFirstChild("Control_Point")
             local point = cp and cp:FindFirstChild("Point")
@@ -204,33 +217,56 @@ local features = {
         end,
     },
     {
-        id = "AutoAttackBoss", pt = "Auto atacar boss (experimental)", en = "Auto attack boss (experimental)",
-        section = "Combat", side = "Left", interval = 0.5,
-        -- Boss is a Humanoid model (attribute Title) on the middle island. Damage is server-side
-        -- magic; this teleports onto it and activates equipped tools. Unverified in combat.
+        id = "AutoAttackBoss", pt = "Auto atacar boss", en = "Auto attack boss",
+        section = "Combat", side = "Left", interval = 0.35,
+        -- Floats high above the boss (out of reach), expands the boss hitbox invisibly so
+        -- attacks connect, and cycles every weapon/ability in the inventory (round-robin,
+        -- so a tool on cooldown is skipped on the next tick). Combat damage is server-side,
+        -- so this is best-effort.
         run = function(ctx)
+            local tools = allTools()
+            if #tools == 0 then
+                notify(ctx, "Equipe uma arma primeiro.", "Equip a weapon first.")
+                return
+            end
             local boss
             for _, m in ipairs(workspace:GetDescendants()) do
-                if m:IsA("Model") and m:GetAttribute("Title") and m:FindFirstChildOfClass("Humanoid") then
-                    boss = m break
-                end
+                if m:IsA("Model") and m:GetAttribute("Title") and m:FindFirstChildOfClass("Humanoid") then boss = m break end
             end
             if not boss then boss = workspace:FindFirstChild("Boss") end
             local root = boss and (boss.PrimaryPart or boss:FindFirstChild("HumanoidRootPart"))
             local h = hrp()
             if not (root and h) then return end
-            pivot(root.CFrame * CFrame.new(0, 3, 4))
-            local hu = hum()
-            local char = LP.Character
-            local bp = LP:FindFirstChild("Backpack")
-            if hu and bp then
-                for _, tool in ipairs(bp:GetChildren()) do
-                    if tool:IsA("Tool") then pcall(function() hu:EquipTool(tool) end); break end
+            pcall(function()
+                if root.Size.X < 60 then
+                    root.Size = Vector3.new(60, 60, 60)
+                    root.Transparency = 1
+                    root.CanCollide = false
                 end
+            end)
+            pivot(root.CFrame * CFrame.new(0, 16, 0))
+            local hu = hum()
+            if hu then
+                if bossToolIdx > #tools then bossToolIdx = 1 end
+                local tool = tools[bossToolIdx]
+                bossToolIdx += 1
+                pcall(function() hu:EquipTool(tool) end)
+                pcall(function() tool:Activate() end)
             end
-            if char then
-                for _, tool in ipairs(char:GetChildren()) do
-                    if tool:IsA("Tool") then pcall(function() tool:Activate() end) end
+        end,
+    },
+    {
+        id = "NoCooldown", pt = "Sem cooldown (experimental)", en = "No cooldown (experimental)",
+        section = "Combat", side = "Right", interval = 0.3,
+        -- Best-effort: zero any cooldown/debounce value or attribute on your tools each tick.
+        run = function(ctx)
+            for _, tool in ipairs(allTools()) do
+                for _, name in ipairs({ "Cooldown", "CoolDown", "Debounce", "Cd" }) do
+                    pcall(function() if tool:GetAttribute(name) ~= nil then tool:SetAttribute(name, 0) end end)
+                    local v = tool:FindFirstChild(name)
+                    if v and (v:IsA("NumberValue") or v:IsA("IntValue") or v:IsA("BoolValue")) then
+                        pcall(function() v.Value = (v:IsA("BoolValue") and false) or 0 end)
+                    end
                 end
             end
         end,
@@ -257,7 +293,6 @@ local features = {
     {
         id = "EquipRebirthSpell", pt = "Equipar magia de rebirth", en = "Equip rebirth spell",
         section = "Spells", side = "Right", interval = 2,
-        -- Requires leaderstats.Rebirth.Value >= spell requirement, validated server-side. [rbxlx 164757]
         run = function(ctx)
             local name = ctx.config.RebirthSpellPick
             if type(name) == "string" and #name > 0 then dispatch("equip_rebirth_spell", name) end
@@ -266,23 +301,20 @@ local features = {
     {
         id = "AutoRebirth", pt = "Auto Rebirth (base propria)", en = "Auto Rebirth (own base)",
         section = "Rebirth", side = "Left", interval = 4,
-        -- Acts only on the player's own tycoon: when eligible the game places a Rebirth
-        -- object/prompt in the base; this detects and fires it. Logs what it finds.
         run = function(ctx)
             local ty = myTycoon()
             if not ty then return end
             local aux = ty:FindFirstChild("Auxiliary") or ty
-            local acted = false
             for _, d in ipairs(aux:GetDescendants()) do
                 if d:IsA("ProximityPrompt") and tostring(d.Name .. d.ActionText):lower():find("rebirth") then
                     pcall(function() d.HoldDuration = 0 end)
                     if fpp then pcall(fpp, d) end
-                    acted = true
+                    ctx.log("REBIRTH", "fired rebirth prompt on own base")
                 elseif d:IsA("BasePart") and d.Name:lower():find("rebirth") then
-                    touch(d); acted = true
+                    touch(d)
+                    ctx.log("REBIRTH", "touched rebirth part on own base")
                 end
             end
-            if acted then ctx.log("REBIRTH", "fired rebirth interaction on own base") end
         end,
     },
 }
@@ -290,9 +322,9 @@ local features = {
 local options = {
     {
         id = "UpgradeMode", kind = "Dropdown", pt = "Modo de upgrade", en = "Upgrade mode",
-        section = "Farm", side = "Left",
-        values = { "Droppers + Andares / Floors", "Tudo / Everything" },
-        default = "Droppers + Andares / Floors",
+        section = "Farm", side = "Left", dependsOn = "AutoUpgrade",
+        values = { "Essencial: droppers/paredes/esteira", MODE_ALL },
+        default = "Essencial: droppers/paredes/esteira",
     },
     { id = "SpellPick", kind = "Dropdown", pt = "Magia", en = "Spell",
         section = "Spells", side = "Left", values = POWERS, default = POWERS[1] },
@@ -302,8 +334,6 @@ local options = {
         section = "Movement", side = "Left", min = 16, max = 300, rounding = 0, default = 16 },
 }
 
--- Per-frame behaviors the kernel's feature loop is too slow for. Connections self-detach
--- when the port unloads (ctx.alive() goes false).
 local movementFeatures = {
     { id = "InfiniteJump", pt = "Pulo infinito", en = "Infinite jump", section = "Movement", side = "Left" },
     { id = "Noclip", pt = "Noclip", en = "Noclip", section = "Movement", side = "Left" },
@@ -327,23 +357,22 @@ local spec = {
     features = features,
     options = options,
     tips = {
-        { "Rebirth age so na SUA base, auto-detectado; nao escolhe elemento.", "Rebirth acts only on YOUR base, auto-detected; no element pick." },
-        { "Upgrade: modo Droppers+Andares ou Tudo (o servidor valida o dinheiro).", "Upgrade: Droppers+Floors mode or Everything (server validates money)." },
-        { "Auto coletar dinheiro recolhe tambem o drop do boss (partes Dollar).", "Auto collect cash also grabs boss drops (Dollar parts)." },
-        { "Auto atacar boss e experimental: dano de combate nao e garantido.", "Auto attack boss is experimental: combat damage is not guaranteed." },
+        { "Upgrade teleporta ate cada pad pra comprar a qualquer distancia.", "Auto Upgrade teleports to each pad to buy at any distance." },
+        { "Auto coletar dinheiro pega sem teleportar e so age quando ha dinheiro no chao.", "Auto collect cash grabs without teleporting and only acts when cash is down." },
+        { "Rebirth age so na SUA base, auto-detectado.", "Rebirth acts only on YOUR base, auto-detected." },
+        { "Auto atacar boss usa TODAS as armas do inventario; equipe uma antes.", "Auto attack boss cycles ALL inventory weapons; equip one first." },
     },
     setup = function(ctx)
         local cfg = ctx.config
+        local env = (type(getgenv) == "function" and getgenv()) or _G
         local stepped
         stepped = RunService.Stepped:Connect(function()
             if not ctx.alive() then stepped:Disconnect() return end
             if cfg.Noclip then
                 local c = LP.Character
-                if c then
-                    for _, p in ipairs(c:GetDescendants()) do
-                        if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
-                    end
-                end
+                if c then for _, p in ipairs(c:GetDescendants()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end end
             end
             if cfg.WalkSpeed and cfg.WalkSpeed ~= 16 then
                 local hu = hum()
@@ -368,8 +397,16 @@ local spec = {
                         end
                     end
                 end
+                -- Show the upgrade-mode dropdown only while Auto Upgrade is on (best-effort;
+                -- the control stays visible if the UI library exposes no visibility setter).
+                local opt = env.Options and env.Options[spec.prefix .. "UpgradeMode"]
+                if opt then
+                    local want = cfg.AutoUpgrade == true
+                    pcall(function() if type(opt.SetVisible) == "function" then opt:SetVisible(want) end end)
+                end
             end
         end)
+        ctx.log("BOOT", "EPT port setup complete; features=" .. tostring(#features))
     end,
     check = function()
         local n = 0
