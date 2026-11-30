@@ -209,7 +209,9 @@ local features = {
     {
         id = "AutoCollectBase", pt = "Auto coletar renda da base", en = "Auto collect base income",
         section = "Farm", side = "Right", interval = 2,
-        -- Collector.Collect deposits accumulated dropper income; distance-gated, so teleport.
+        -- Stored dropper income is claimed by standing on Collector.Collect; it needs a real
+        -- dwell to register (verified: ~0.5s). The Screen shows the pending amount, so only
+        -- act when it is > 0 to avoid teleporting for nothing.
         run = function(ctx)
             local ty = myTycoon()
             local aux = ty and ty:FindFirstChild("Auxiliary")
@@ -217,10 +219,15 @@ local features = {
             local collect = col and col:FindFirstChild("Collect")
             local h = hrp()
             if not (collect and collect:IsA("BasePart") and h) then return end
+            local screen = col:FindFirstChild("Screen")
+            local lbl = screen and screen:FindFirstChildWhichIsA("TextLabel", true)
+            local pending = lbl and tonumber((lbl.Text:gsub("%D", ""))) or 0
+            if pending <= 0 then return end
             local origin = h.CFrame
             pivot(CFrame.new(collect.Position + Vector3.new(0, 3, 0)))
-            task.wait(0.1)
+            task.wait(0.5)
             touch(collect)
+            task.wait(0.4)
             if hrp() then pivot(origin) end
         end,
     },
